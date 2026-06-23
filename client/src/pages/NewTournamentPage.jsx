@@ -33,6 +33,8 @@ export default function NewTournamentPage() {
     rounds: 4,
     round_minutes: 45,
     location: "",
+    qualifier_count: 8,
+    finalist_count: 4,
   });
   const [saving, setSaving] = useState(false);
 
@@ -55,6 +57,8 @@ export default function NewTournamentPage() {
         ...form,
         rounds: Number(form.rounds),
         round_minutes: Number(form.round_minutes),
+        qualifier_count: Number(form.qualifier_count),
+        finalist_count: Number(form.finalist_count),
       });
       toast({
         title: "Tournament created!",
@@ -140,7 +144,7 @@ export default function NewTournamentPage() {
             <HStack spacing={6} align="start">
               <FormControl>
                 <FormLabel color="brand.burgundy" fontWeight="semibold">
-                  Number of Rounds
+                  Rounds per Night
                 </FormLabel>
                 <NumberInput
                   min={1}
@@ -177,6 +181,50 @@ export default function NewTournamentPage() {
                   </NumberInputStepper>
                 </NumberInput>
                 <FormHelperText>American mahjong: ~45 min</FormHelperText>
+              </FormControl>
+            </HStack>
+
+            <Divider borderColor="brand.goldLight" />
+
+            <HStack spacing={6} align="start">
+              <FormControl>
+                <FormLabel color="brand.burgundy" fontWeight="semibold">
+                  Semifinal Spots
+                </FormLabel>
+                <NumberInput
+                  min={2}
+                  max={20}
+                  value={form.qualifier_count}
+                  onChange={(val) => handleChange("qualifier_count", val)}
+                  focusBorderColor="brand.burgundy"
+                >
+                  <NumberInputField />
+                  <NumberInputStepper>
+                    <NumberIncrementStepper />
+                    <NumberDecrementStepper />
+                  </NumberInputStepper>
+                </NumberInput>
+                <FormHelperText>Top N advance to semifinals</FormHelperText>
+              </FormControl>
+
+              <FormControl>
+                <FormLabel color="brand.burgundy" fontWeight="semibold">
+                  Finals Spots
+                </FormLabel>
+                <NumberInput
+                  min={2}
+                  max={20}
+                  value={form.finalist_count}
+                  onChange={(val) => handleChange("finalist_count", val)}
+                  focusBorderColor="brand.burgundy"
+                >
+                  <NumberInputField />
+                  <NumberInputStepper>
+                    <NumberIncrementStepper />
+                    <NumberDecrementStepper />
+                  </NumberInputStepper>
+                </NumberInput>
+                <FormHelperText>Top N advance to finals</FormHelperText>
               </FormControl>
             </HStack>
           </VStack>

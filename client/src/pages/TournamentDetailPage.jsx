@@ -9,7 +9,6 @@ import {
   SimpleGrid,
   Badge,
   Flex,
-  Divider,
   Spinner,
   useToast,
   Table,
@@ -19,11 +18,6 @@ import {
   Th,
   Td,
   TableContainer,
-  Accordion,
-  AccordionItem,
-  AccordionButton,
-  AccordionPanel,
-  AccordionIcon,
   AlertDialog,
   AlertDialogBody,
   AlertDialogFooter,
@@ -46,32 +40,101 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import api from "../api/client";
 
-function TableCard({ tableData, roundId, onScoreSaved }) {
-  const toast = useToast();
-  const [scores, setScores] = useState(
-    Object.fromEntries(tableData.players.map((p) => [p.id, p.score ?? ""]))
-  );
-  const [saving, setSaving] = useState(false);
+const STAGE_LABELS = { regular: "Regular Play", semifinals: "Semifinals", finals: "Finals" };
+const STAGE_COLORS = { regular: "blue", semifinals: "purple", finals: "orange" };
 
-  const saveScores = async () => {
-    setSaving(true);
+function StageProgressionPanel({ tournament, standings, onAdvanced }) {
+  const toast = useToast();
+  const [advancing, setAdvancing] = useState(false);
+  const { isOpen, onOpen, onClose } = useDisclosure();
+  const cancelRef = useRef();
+
+  if (!tournament || tournament.stage === "finals") return null;
+  const hasScores = standings.some((s) => s.rounds_played > 0);
+  if (!hasScores) return null;
+
+  const isRegular = tournament.stage === "regular";
+  const count = isRegular ? tournament.qualifier_count : tournament.finalist_count;
+  const nextStage = isRegular ? "Semifinals" : "Finals";
+  const qualifiers = standings.slice(0, count);
+
+  const advance = async () => {
+    setAdvancing(true);
     try {
-      await api.post(`/rounds/${roundId}/scores`, {
-        table_id: tableData.id,
-        scores: Object.entries(scores).map(([player_id, score]) => ({
-          player_id: Number(player_id),
-          score: Number(score) || 0,
-        })),
+      const res = await api.post(`/tournaments/${tournament.id}/advance-stage`);
+      toast({
+        title: `Advanced to ${nextStage}!`,
+        description: `${res.data.qualifiers} players qualify. A new session has been created.`,
+        status: "success",
+        duration: 4000,
       });
-      toast({ title: "Scores saved!", status: "success", duration: 2000 });
-      onScoreSaved?.();
-    } catch {
-      toast({ title: "Could not save scores", status: "error" });
+      onClose();
+      onAdvanced?.();
+    } catch (err) {
+      toast({ title: err.response?.data?.error || "Could not advance stage", status: "error" });
     } finally {
-      setSaving(false);
+      setAdvancing(false);
     }
   };
 
+  return (
+    <>
+      <Box bg="white" border="1px solid" borderColor="brand.goldLight" borderRadius="xl" p={6} boxShadow="sm">
+        <Flex justify="space-between" align="center" mb={4}>
+          <VStack align="start" spacing={0}>
+            <Heading size="sm" color="brand.burgundy" fontFamily="heading">
+              Stage Advancement
+            </Heading>
+            <Text fontSize="sm" color="gray.500">
+              Top {count} players advance to {nextStage}
+            </Text>
+          </VStack>
+          <Button
+            size="sm"
+            bg="brand.burgundy"
+            color="white"
+            _hover={{ bg: "brand.burgundyDark" }}
+            onClick={onOpen}
+          >
+            Advance to {nextStage} →
+          </Button>
+        </Flex>
+        <SimpleGrid columns={{ base: 2, md: 4 }} spacing={2}>
+          {qualifiers.map((s, i) => (
+            <Box key={s.player_id} bg="brand.cream" borderRadius="lg" p={3} border="1px solid" borderColor="brand.goldLight">
+              <Text fontSize="xs" color="gray.500">#{i + 1}</Text>
+              <Text fontSize="sm" fontWeight="semibold" color="brand.charcoal" noOfLines={1}>{s.name}</Text>
+              <Text fontSize="sm" fontWeight="bold" color="brand.burgundy">{s.total_score} pts</Text>
+            </Box>
+          ))}
+        </SimpleGrid>
+      </Box>
+
+      <AlertDialog isOpen={isOpen} leastDestructiveRef={cancelRef} onClose={onClose}>
+        <AlertDialogOverlay>
+          <AlertDialogContent>
+            <AlertDialogHeader color="brand.burgundy" fontFamily="heading">
+              Advance to {nextStage}?
+            </AlertDialogHeader>
+            <AlertDialogBody>
+              This will create a {nextStage} session with the top {count} players and move the tournament to the {nextStage.toLowerCase()} stage. Regular play scores are preserved.
+            </AlertDialogBody>
+            <AlertDialogFooter>
+              <Button ref={cancelRef} onClick={onClose}>Cancel</Button>
+              <Button bg="brand.burgundy" color="white" _hover={{ bg: "brand.burgundyDark" }}
+                onClick={advance} isLoading={advancing} ml={3}>
+                Advance to {nextStage}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialogOverlay>
+      </AlertDialog>
+    </>
+  );
+}
+
+function SessionCard({ session, tournamentId, onClick }) {
+  const stageColor = STAGE_COLORS[session.stage] || "blue";
   return (
     <Box
       bg="white"
@@ -80,48 +143,35 @@ function TableCard({ tableData, roundId, onScoreSaved }) {
       borderRadius="xl"
       p={5}
       boxShadow="sm"
+      cursor="pointer"
+      _hover={{ borderColor: "brand.burgundy", boxShadow: "md" }}
+      onClick={onClick}
+      transition="all 0.15s"
     >
-      <VStack align="stretch" spacing={3}>
-        <Flex justify="space-between" align="center">
+      <Flex justify="space-between" align="start" mb={2}>
+        <VStack align="start" spacing={0}>
           <Heading size="sm" color="brand.burgundy" fontFamily="heading">
-            Table {tableData.number}
+            {session.name}
           </Heading>
-          <Badge bg="brand.gold" color="brand.charcoal" borderRadius="full" px={2}>
-            {tableData.players.length} players
-          </Badge>
-        </Flex>
-        <VStack align="stretch" spacing={2}>
-          {tableData.players.map((p) => (
-            <Flex key={p.id} align="center" justify="space-between" gap={3}>
-              <Text fontSize="sm" flex={1} color="brand.charcoal">
-                {p.name}
-              </Text>
-              <Box
-                as="input"
-                type="number"
-                inputMode="numeric"
-                placeholder="Score"
-                value={scores[p.id]}
-                onChange={(e) =>
-                  setScores((prev) => ({ ...prev, [p.id]: e.target.value }))
-                }
-                w="90px"
-                border="1px solid"
-                borderColor="brand.goldLight"
-                borderRadius="md"
-                px={3}
-                py={2}
-                fontSize="md"
-                textAlign="right"
-                _focus={{ outline: "2px solid", outlineColor: "brand.burgundy" }}
-              />
-            </Flex>
-          ))}
+          <Text fontSize="xs" color="gray.500">
+            {new Date(session.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+          </Text>
         </VStack>
-        <Button size="sm" onClick={saveScores} isLoading={saving}>
-          Save Scores
-        </Button>
-      </VStack>
+        <VStack align="end" spacing={1}>
+          <Badge colorScheme={stageColor} fontSize="xs">{STAGE_LABELS[session.stage]}</Badge>
+          <Badge
+            bg={session.status === "completed" ? "green.100" : session.status === "active" ? "yellow.100" : "gray.100"}
+            color={session.status === "completed" ? "green.700" : session.status === "active" ? "yellow.700" : "gray.600"}
+            fontSize="xs"
+          >
+            {session.status}
+          </Badge>
+        </VStack>
+      </Flex>
+      <HStack spacing={4} fontSize="xs" color="gray.500">
+        <Text>{session.player_count} attending</Text>
+        <Text>{session.round_count} round{session.round_count !== 1 ? "s" : ""}</Text>
+      </HStack>
     </Box>
   );
 }
@@ -133,52 +183,42 @@ export default function TournamentDetailPage() {
 
   const [tournament, setTournament] = useState(null);
   const [players, setPlayers] = useState([]);
-  const [rounds, setRounds] = useState([]);
+  const [sessions, setSessions] = useState([]);
   const [standings, setStandings] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [generatingRound, setGeneratingRound] = useState(false);
-  const [addingRound, setAddingRound] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [creatingSession, setCreatingSession] = useState(false);
+
   const { isOpen: isResetOpen, onOpen: onResetOpen, onClose: onResetClose } = useDisclosure();
-  const { isOpen: isEditOpen, onOpen: onEditOpen, onClose: onEditClose } = useDisclosure();
   const { isOpen: isDeleteOpen, onOpen: onDeleteOpen, onClose: onDeleteClose } = useDisclosure();
+  const { isOpen: isEditOpen, onOpen: onEditOpen, onClose: onEditClose } = useDisclosure();
+  const { isOpen: isNewSessionOpen, onOpen: onNewSessionOpen, onClose: onNewSessionClose } = useDisclosure();
   const cancelResetRef = useRef();
   const cancelDeleteRef = useRef();
+
   const [editFields, setEditFields] = useState({ name: "", date: "", location: "" });
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [newSession, setNewSession] = useState({ name: "", date: new Date().toISOString().slice(0, 10) });
 
   const load = () => {
-    Promise.all([
+    return Promise.all([
       api.get(`/tournaments/${id}`),
       api.get(`/tournaments/${id}/players`),
-      api.get(`/tournaments/${id}/rounds`),
+      api.get(`/tournaments/${id}/sessions`),
       api.get(`/tournaments/${id}/standings`),
     ])
-      .then(([tRes, pRes, rRes, sRes]) => {
+      .then(([tRes, pRes, sRes, stRes]) => {
         setTournament(tRes.data);
         setPlayers(pRes.data || []);
-        setRounds(rRes.data || []);
-        setStandings(sRes.data || []);
+        setSessions(sRes.data || []);
+        setStandings(stRes.data || []);
       })
       .catch(() => toast({ title: "Could not load tournament", status: "error" }))
       .finally(() => setLoading(false));
   };
 
   useEffect(() => { load(); }, [id]);
-
-  const generateRound = async () => {
-    setGeneratingRound(true);
-    try {
-      await api.post(`/tournaments/${id}/rounds/generate`);
-      await load();
-      toast({ title: "Round generated!", status: "success", duration: 2000 });
-    } catch {
-      toast({ title: "Could not generate round", status: "error" });
-    } finally {
-      setGeneratingRound(false);
-    }
-  };
 
   const openEdit = () => {
     setEditFields({
@@ -214,31 +254,45 @@ export default function TournamentDetailPage() {
     }
   };
 
-  const addAnotherRound = async () => {
-    setAddingRound(true);
-    try {
-      await api.patch(`/tournaments/${id}`, { rounds: (tournament.rounds ?? 0) + 1 });
-      await api.post(`/tournaments/${id}/rounds/generate`);
-      await load();
-      toast({ title: "Another round added!", status: "success", duration: 2000 });
-    } catch {
-      toast({ title: "Could not add another round", status: "error" });
-    } finally {
-      setAddingRound(false);
-    }
-  };
-
   const resetTournament = async () => {
     setResetting(true);
     try {
       await api.delete(`/tournaments/${id}/reset`);
       onResetClose();
       await load();
-      toast({ title: "Tournament reset to Round 1", status: "success", duration: 2000 });
+      toast({ title: "Tournament reset", status: "success", duration: 2000 });
     } catch {
       toast({ title: "Could not reset tournament", status: "error" });
     } finally {
       setResetting(false);
+    }
+  };
+
+  const openNewSession = () => {
+    const sessionNum = sessions.length + 1;
+    setNewSession({
+      name: `Night ${sessionNum}`,
+      date: new Date().toISOString().slice(0, 10),
+    });
+    onNewSessionOpen();
+  };
+
+  const createSession = async () => {
+    if (!newSession.name.trim() || !newSession.date) return;
+    setCreatingSession(true);
+    try {
+      const res = await api.post(`/tournaments/${id}/sessions`, {
+        name: newSession.name,
+        date: newSession.date,
+        stage: tournament?.stage || "regular",
+      });
+      onNewSessionClose();
+      await load();
+      navigate(`/tournaments/${id}/sessions/${res.data.id}`);
+    } catch {
+      toast({ title: "Could not create session", status: "error" });
+    } finally {
+      setCreatingSession(false);
     }
   };
 
@@ -248,8 +302,6 @@ export default function TournamentDetailPage() {
         <Spinner size="xl" color="brand.burgundy" />
       </Flex>
     );
-
-  const canGenerateRound = players.length >= 4 && rounds.length < (tournament?.rounds ?? 0);
 
   return (
     <Container maxW="6xl" py={10}>
@@ -263,89 +315,46 @@ export default function TournamentDetailPage() {
             <VStack align="start" spacing={0} fontSize="sm" color="gray.500">
               <Text>
                 {new Date(tournament?.date).toLocaleDateString("en-US", {
-                  weekday: "long",
-                  year: "numeric",
-                  month: "long",
-                  day: "numeric",
+                  weekday: "long", year: "numeric", month: "long", day: "numeric",
                 })}
               </Text>
               {tournament?.location && <Text>{tournament.location}</Text>}
             </VStack>
             <HStack spacing={2} mt={1} wrap="wrap">
               <Badge colorScheme="purple">{players.length} players</Badge>
-              <Badge colorScheme="blue">
-                Round {rounds.length} of {tournament?.rounds}
+              <Badge colorScheme={STAGE_COLORS[tournament?.stage] || "blue"}>
+                {STAGE_LABELS[tournament?.stage] || "Regular Play"}
               </Badge>
               <Badge colorScheme="orange">{tournament?.round_minutes} min/round</Badge>
+              <Badge colorScheme="gray">{sessions.length} session{sessions.length !== 1 ? "s" : ""}</Badge>
             </HStack>
           </VStack>
           <Flex wrap="wrap" gap={2} flexShrink={0}>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate(`/tournaments/${id}/players`)}
-            >
+            <Button variant="outline" size="sm" onClick={() => navigate(`/tournaments/${id}/players`)}>
               Manage Players
             </Button>
-            <Button variant="outline" size="sm" onClick={openEdit}>
-              Edit
-            </Button>
-            <Button variant="outline" size="sm" colorScheme="red" onClick={onDeleteOpen}>
-              Delete
-            </Button>
-            {rounds.length > 0 && (
-              <Button
-                variant="outline"
-                size="sm"
-                colorScheme="red"
-                onClick={onResetOpen}
-              >
+            <Button variant="outline" size="sm" onClick={openEdit}>Edit</Button>
+            <Button variant="outline" size="sm" colorScheme="red" onClick={onDeleteOpen}>Delete</Button>
+            {sessions.length > 0 && (
+              <Button variant="outline" size="sm" colorScheme="red" onClick={onResetOpen}>
                 Start Over
-              </Button>
-            )}
-            {canGenerateRound && (
-              <Button
-                size="sm"
-                bg="brand.buttercup"
-                color="brand.charcoal"
-                fontWeight="bold"
-                _hover={{ bg: "brand.buttercupLight" }}
-                isLoading={generatingRound}
-                loadingText="Seating tables..."
-                onClick={generateRound}
-              >
-                Generate Round {rounds.length + 1}
-              </Button>
-            )}
-            {!canGenerateRound && rounds.length > 0 && rounds.length >= (tournament?.rounds ?? 0) && players.length >= 4 && (
-              <Button
-                size="sm"
-                bg="brand.buttercup"
-                color="brand.charcoal"
-                fontWeight="bold"
-                _hover={{ bg: "brand.buttercupLight" }}
-                isLoading={addingRound}
-                loadingText="Adding round..."
-                onClick={addAnotherRound}
-              >
-                + Play Another Round
               </Button>
             )}
           </Flex>
         </Flex>
 
-        {/* Standings */}
-        {standings.length > 0 && (
-          <Box
-            bg="white"
-            border="1px solid"
-            borderColor="brand.goldLight"
-            borderRadius="xl"
-            p={6}
-            boxShadow="sm"
-          >
+        {/* Stage Progression */}
+        <StageProgressionPanel
+          tournament={tournament}
+          standings={standings}
+          onAdvanced={load}
+        />
+
+        {/* Overall Standings */}
+        {standings.some((s) => s.rounds_played > 0) && (
+          <Box bg="white" border="1px solid" borderColor="brand.goldLight" borderRadius="xl" p={6} boxShadow="sm">
             <Heading size="md" color="brand.burgundy" fontFamily="heading" mb={4}>
-              Standings
+              Overall Standings
             </Heading>
             <TableContainer>
               <Table size="sm">
@@ -354,21 +363,18 @@ export default function TournamentDetailPage() {
                     <Th color="brand.burgundy" w="10">Rank</Th>
                     <Th color="brand.burgundy">Player</Th>
                     <Th color="brand.burgundy" isNumeric>Total Score</Th>
-                    <Th color="brand.burgundy" isNumeric>Rounds Played</Th>
+                    <Th color="brand.burgundy" isNumeric>Rounds</Th>
                   </Tr>
                 </Thead>
                 <Tbody>
                   {standings.map((s, i) => (
-                    <Tr
-                      key={s.player_id}
-                      bg={i === 0 ? "brand.buttercup" : i < 3 ? "brand.cream" : undefined}
-                    >
+                    <Tr key={s.player_id} bg={i === 0 ? "brand.buttercup" : i < 3 ? "brand.cream" : undefined}>
                       <Td fontWeight={i < 3 ? "bold" : "normal"}>
                         {i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : i + 1}
                       </Td>
                       <Td fontWeight={i < 3 ? "semibold" : "normal"}>{s.name}</Td>
                       <Td isNumeric fontWeight="bold">{s.total_score}</Td>
-                      <Td isNumeric>{s.rounds_played}</Td>
+                      <Td isNumeric color="gray.500">{s.rounds_played}</Td>
                     </Tr>
                   ))}
                 </Tbody>
@@ -377,110 +383,106 @@ export default function TournamentDetailPage() {
           </Box>
         )}
 
-        {/* Rounds */}
-        {rounds.length > 0 && (
-          <VStack align="stretch" spacing={4}>
+        {/* Sessions */}
+        <VStack align="stretch" spacing={4}>
+          <Flex justify="space-between" align="center">
             <Heading size="md" color="brand.burgundy" fontFamily="heading">
-              Rounds
+              Play Nights
             </Heading>
-            <Accordion allowMultiple defaultIndex={[rounds.length - 1]}>
-              {rounds.map((round) => (
-                <AccordionItem
-                  key={round.id}
-                  border="1px solid"
-                  borderColor="brand.goldLight"
-                  borderRadius="xl"
-                  mb={3}
-                  overflow="hidden"
-                >
-                  <AccordionButton
-                    bg="brand.burgundy"
-                    color="white"
-                    _hover={{ bg: "brand.burgundyDark" }}
-                    px={6}
-                    py={4}
-                  >
-                    <Flex flex={1} align="center" justify="space-between">
-                      <Heading size="sm" fontFamily="heading">
-                        Round {round.number}
-                      </Heading>
-                      <Badge
-                        bg={round.completed ? "brand.gold" : "whiteAlpha.300"}
-                        color={round.completed ? "brand.charcoal" : "white"}
-                      >
-                        {round.completed ? "Scores entered" : "In progress"}
-                      </Badge>
-                    </Flex>
-                    <AccordionIcon ml={4} />
-                  </AccordionButton>
-                  <AccordionPanel bg="brand.cream" p={6}>
-                    <SimpleGrid columns={{ base: 1, md: 2, lg: 3 }} spacing={4}>
-                      {(round.tables || []).map((t) => (
-                        <TableCard
-                          key={t.id}
-                          tableData={t}
-                          roundId={round.id}
-                          onScoreSaved={load}
-                        />
-                      ))}
-                    </SimpleGrid>
-                  </AccordionPanel>
-                </AccordionItem>
-              ))}
-            </Accordion>
-          </VStack>
-        )}
-
-        {rounds.length === 0 && players.length >= 4 && (
-          <Box
-            textAlign="center"
-            py={16}
-            border="2px dashed"
-            borderColor="brand.goldLight"
-            borderRadius="xl"
-          >
-            <Text fontSize="3xl" mb={4}>🀄</Text>
-            <Heading size="md" color="brand.burgundy" fontFamily="heading" mb={2}>
-              Ready to play!
-            </Heading>
-            <Text color="gray.500" mb={6}>
-              {players.length} players are registered. Generate Round 1 to seat the tables.
-            </Text>
             <Button
-              size="lg"
+              size="sm"
               bg="brand.buttercup"
               color="brand.charcoal"
               fontWeight="bold"
               _hover={{ bg: "brand.buttercupLight" }}
-              isLoading={generatingRound}
-              onClick={generateRound}
+              onClick={openNewSession}
+              isDisabled={players.length < 4}
             >
-              Generate Round 1
+              + Add Play Night
             </Button>
-          </Box>
-        )}
+          </Flex>
 
-        {players.length < 4 && (
-          <Box
-            textAlign="center"
-            py={16}
-            border="2px dashed"
-            borderColor="brand.goldLight"
-            borderRadius="xl"
-          >
-            <Text fontSize="3xl" mb={4}>👥</Text>
-            <Heading size="md" color="brand.burgundy" fontFamily="heading" mb={2}>
-              Add players first
-            </Heading>
-            <Text color="gray.500" mb={6}>
-              You need at least 4 players to start. You have {players.length} so far.
-            </Text>
-            <Button onClick={() => navigate(`/tournaments/${id}/players`)}>
-              Add Players →
-            </Button>
-          </Box>
-        )}
+          {sessions.length === 0 ? (
+            <Box
+              textAlign="center"
+              py={16}
+              border="2px dashed"
+              borderColor="brand.goldLight"
+              borderRadius="xl"
+            >
+              <Text fontSize="3xl" mb={4}>🀄</Text>
+              <Heading size="md" color="brand.burgundy" fontFamily="heading" mb={2}>
+                No play nights yet
+              </Heading>
+              <Text color="gray.500" mb={6} maxW="sm" mx="auto">
+                Each night you play is a separate session. Add your first play night to get started.
+              </Text>
+              {players.length >= 4 ? (
+                <Button
+                  size="lg"
+                  bg="brand.buttercup"
+                  color="brand.charcoal"
+                  fontWeight="bold"
+                  _hover={{ bg: "brand.buttercupLight" }}
+                  onClick={openNewSession}
+                >
+                  Add First Play Night
+                </Button>
+              ) : (
+                <Button onClick={() => navigate(`/tournaments/${id}/players`)}>
+                  Add Players First →
+                </Button>
+              )}
+            </Box>
+          ) : (
+            <SimpleGrid columns={{ base: 1, md: 2, lg: 3 }} spacing={4}>
+              {sessions.map((s) => (
+                <SessionCard
+                  key={s.id}
+                  session={s}
+                  tournamentId={id}
+                  onClick={() => navigate(`/tournaments/${id}/sessions/${s.id}`)}
+                />
+              ))}
+            </SimpleGrid>
+          )}
+        </VStack>
       </VStack>
+
+      {/* New Session Modal */}
+      <Modal isOpen={isNewSessionOpen} onClose={onNewSessionClose}>
+        <ModalOverlay />
+        <ModalContent>
+          <ModalHeader color="brand.burgundy" fontFamily="heading">New Play Night</ModalHeader>
+          <ModalCloseButton />
+          <ModalBody>
+            <VStack spacing={4}>
+              <FormControl isRequired>
+                <FormLabel fontSize="sm">Session Name</FormLabel>
+                <Input
+                  value={newSession.name}
+                  onChange={(e) => setNewSession((s) => ({ ...s, name: e.target.value }))}
+                  placeholder="e.g. Night 1, October Session"
+                  focusBorderColor="brand.burgundy"
+                />
+              </FormControl>
+              <FormControl isRequired>
+                <FormLabel fontSize="sm">Date</FormLabel>
+                <Input
+                  type="date"
+                  value={newSession.date}
+                  onChange={(e) => setNewSession((s) => ({ ...s, date: e.target.value }))}
+                  focusBorderColor="brand.burgundy"
+                />
+              </FormControl>
+            </VStack>
+          </ModalBody>
+          <ModalFooter>
+            <Button variant="ghost" mr={3} onClick={onNewSessionClose}>Cancel</Button>
+            <Button isLoading={creatingSession} onClick={createSession}>Create & Open</Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
 
       {/* Edit modal */}
       <Modal isOpen={isEditOpen} onClose={onEditClose}>
@@ -492,25 +494,15 @@ export default function TournamentDetailPage() {
             <VStack spacing={4}>
               <FormControl>
                 <FormLabel fontSize="sm">Name</FormLabel>
-                <Input
-                  value={editFields.name}
-                  onChange={(e) => setEditFields((f) => ({ ...f, name: e.target.value }))}
-                />
+                <Input value={editFields.name} onChange={(e) => setEditFields((f) => ({ ...f, name: e.target.value }))} />
               </FormControl>
               <FormControl>
                 <FormLabel fontSize="sm">Date</FormLabel>
-                <Input
-                  type="date"
-                  value={editFields.date}
-                  onChange={(e) => setEditFields((f) => ({ ...f, date: e.target.value }))}
-                />
+                <Input type="date" value={editFields.date} onChange={(e) => setEditFields((f) => ({ ...f, date: e.target.value }))} />
               </FormControl>
               <FormControl>
                 <FormLabel fontSize="sm">Location</FormLabel>
-                <Input
-                  value={editFields.location}
-                  onChange={(e) => setEditFields((f) => ({ ...f, location: e.target.value }))}
-                />
+                <Input value={editFields.location} onChange={(e) => setEditFields((f) => ({ ...f, location: e.target.value }))} />
               </FormControl>
             </VStack>
           </ModalBody>
@@ -529,7 +521,7 @@ export default function TournamentDetailPage() {
               Delete Tournament?
             </AlertDialogHeader>
             <AlertDialogBody>
-              This will permanently delete <strong>{tournament?.name}</strong> and all its players, rounds, and scores. This cannot be undone.
+              This will permanently delete <strong>{tournament?.name}</strong> and all its players, sessions, and scores. This cannot be undone.
             </AlertDialogBody>
             <AlertDialogFooter>
               <Button ref={cancelDeleteRef} onClick={onDeleteClose}>Cancel</Button>
@@ -548,12 +540,10 @@ export default function TournamentDetailPage() {
               Start Over?
             </AlertDialogHeader>
             <AlertDialogBody>
-              This will delete all rounds and scores for this tournament. Players will stay. You'll be back at Round 1.
+              This will delete all sessions, rounds, and scores. Players will stay. Stage resets to Regular Play.
             </AlertDialogBody>
             <AlertDialogFooter>
-              <Button ref={cancelResetRef} onClick={onResetClose}>
-                Cancel
-              </Button>
+              <Button ref={cancelResetRef} onClick={onResetClose}>Cancel</Button>
               <Button colorScheme="red" onClick={resetTournament} isLoading={resetting} ml={3}>
                 Yes, Start Over
               </Button>

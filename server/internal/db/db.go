@@ -12,7 +12,7 @@ import (
 var DB *sql.DB
 
 func Connect() {
-	user := getenv("DB_USER", "mariahaddon")
+	user := getenv("DB_USER", "postgres")
 	password := getenv("DB_PASSWORD", "")
 	host := getenv("DB_HOST", "localhost")
 	port := getenv("DB_PORT", "5432")
@@ -49,11 +49,30 @@ func Migrate() {
 			status TEXT NOT NULL DEFAULT 'upcoming',
 			created_at TIMESTAMPTZ DEFAULT NOW()
 		)`,
+		`ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS stage TEXT NOT NULL DEFAULT 'regular'`,
+		`ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS qualifier_count INT NOT NULL DEFAULT 8`,
+		`ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS finalist_count INT NOT NULL DEFAULT 4`,
 		`CREATE TABLE IF NOT EXISTS players (
 			id SERIAL PRIMARY KEY,
 			tournament_id INT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
 			name TEXT NOT NULL,
 			created_at TIMESTAMPTZ DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS sessions (
+			id SERIAL PRIMARY KEY,
+			tournament_id INT NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+			name TEXT NOT NULL,
+			date DATE NOT NULL,
+			number INT NOT NULL,
+			stage TEXT NOT NULL DEFAULT 'regular',
+			status TEXT NOT NULL DEFAULT 'upcoming',
+			created_at TIMESTAMPTZ DEFAULT NOW()
+		)`,
+		`CREATE TABLE IF NOT EXISTS session_players (
+			id SERIAL PRIMARY KEY,
+			session_id INT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+			player_id INT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+			UNIQUE(session_id, player_id)
 		)`,
 		`CREATE TABLE IF NOT EXISTS rounds (
 			id SERIAL PRIMARY KEY,
@@ -62,6 +81,7 @@ func Migrate() {
 			completed BOOLEAN NOT NULL DEFAULT FALSE,
 			created_at TIMESTAMPTZ DEFAULT NOW()
 		)`,
+		`ALTER TABLE rounds ADD COLUMN IF NOT EXISTS session_id INT REFERENCES sessions(id) ON DELETE SET NULL`,
 		`CREATE TABLE IF NOT EXISTS tables (
 			id SERIAL PRIMARY KEY,
 			round_id INT NOT NULL REFERENCES rounds(id) ON DELETE CASCADE,
