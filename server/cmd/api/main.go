@@ -33,6 +33,9 @@ func main() {
 		api.POST("/tournaments", handlers.CreateTournament)
 		api.GET("/tournaments/:id", handlers.GetTournament)
 		api.PATCH("/tournaments/:id", handlers.UpdateTournament)
+		api.DELETE("/tournaments/:id", handlers.DeleteTournament)
+		api.DELETE("/tournaments/:id/reset", handlers.ResetTournament)
+		api.POST("/tournaments/:id/advance-stage", handlers.AdvanceStage)
 
 		// Players
 		api.GET("/tournaments/:id/players", handlers.ListPlayers)
@@ -40,17 +43,26 @@ func main() {
 		api.POST("/tournaments/:id/players/bulk", handlers.AddPlayersBulk)
 		api.DELETE("/tournaments/:id/players/:pid", handlers.RemovePlayer)
 
-		// Rounds
+		// Sessions
+		api.GET("/tournaments/:id/sessions", handlers.ListSessions)
+		api.POST("/tournaments/:id/sessions", handlers.CreateSession)
+		api.GET("/sessions/:sid", handlers.GetSession)
+		api.PATCH("/sessions/:sid", handlers.UpdateSession)
+		api.DELETE("/sessions/:sid", handlers.DeleteSession)
+		api.GET("/sessions/:sid/players", handlers.GetSessionPlayers)
+		api.PUT("/sessions/:sid/players", handlers.SetSessionPlayers)
+		api.GET("/sessions/:sid/rounds", handlers.ListSessionRounds)
+		api.POST("/sessions/:sid/rounds/generate", handlers.GenerateSessionRound)
+
+		// Rounds (legacy / direct tournament rounds)
 		api.GET("/tournaments/:id/rounds", handlers.ListRounds)
 		api.POST("/tournaments/:id/rounds/generate", handlers.GenerateRound)
-		api.DELETE("/tournaments/:id/reset", handlers.ResetTournament)
-		api.DELETE("/tournaments/:id", handlers.DeleteTournament)
 		api.DELETE("/rounds/:rid", handlers.DeleteRound)
 
 		// Scores
 		api.POST("/rounds/:rid/scores", handlers.SaveScores)
 
-		// Standings
+		// Standings & Leaderboard
 		api.GET("/tournaments/:id/standings", handlers.GetStandings)
 		api.GET("/leaderboard", handlers.GetLeaderboard)
 	}

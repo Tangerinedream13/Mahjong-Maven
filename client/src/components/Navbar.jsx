@@ -34,6 +34,7 @@ export default function Navbar() {
   const navLinks = [
     { label: "Tournaments", to: "/tournaments" },
     { label: "Leaderboard", to: "/leaderboard" },
+    { label: "Card Reference", to: "/card" },
   ];
 
   return (
